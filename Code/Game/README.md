@@ -346,7 +346,7 @@ and wave. Space next to somebody, or E near them, opens the emotes. When somebod
 comes in, everybody else is told who, and where they are (`door` in `here.js`
 decides who counts as new). Nothing is
 shared but where you are, how you look, the name you typed, the last emote, what
-you last said, your last kick if you are playing with the bean bag (`bag.js`), what
+you last said, the last chits you sent to everybody, your last kick if you are playing with the bean bag (`bag.js`), what
 you have chosen if you are doing something together, such as a fight (`step.js`), and what is on the
 plate if you are sitting at the Feast Week table (`table.js`), and what you're
 offering if you are trading (`trade.js`).

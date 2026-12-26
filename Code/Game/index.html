@@ -241,6 +241,17 @@ input[type="text"] { font: inherit; width: 100%; padding: 7px 10px; background: 
 .bar i { display: block; height: 100%; width: 0; background: var(--gum); transition: width .3s; }
 
 #pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#folk { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#folk .tag { position: absolute; left: 0; top: 0; font: calc(15px * var(--ui, 1))/1.1 var(--small); white-space: nowrap; padding: 0 5px; background: rgba(18, 13, 22, .82); border-radius: 3px; color: var(--mint); }
+#folk .tag.with { color: #ffe9a8; }
+.folk h3 { margin: 8px 0 0; } .folk .nowhere { margin: 0; padding: 4px 9px; } .folk .nowhere small { display: block; font: 15px var(--small); color: var(--dim); }
+/* A chit from another player: a slip of paper that flies in. */
+#chit { position: absolute; left: 50%; top: calc(var(--top) + 52px); z-index: 7; width: max-content; max-width: min(calc(340px * var(--ui, 1)), 82%); padding: 8px 16px 10px; cursor: pointer; overflow-wrap: anywhere;
+  color: #3b2a1e; background: #fbf3dc; border: 2px solid #3b2a1e; box-shadow: 0 5px 0 rgba(18, 13, 22, .45); transform: translateX(-50%) rotate(-1.2deg); }
+#chit small { display: block; font: calc(15px * var(--ui, 1)) var(--small); color: #8a3d2e; } #chit p { margin: 2px 0 0; color: inherit; font: calc(21px * var(--ui, 1))/1.15 var(--flyer); }
+@media (max-width: 620px) { #chit { top: calc(var(--top) + 92px); } } /* the status bar is two lines there */
+@media (prefers-reduced-motion: no-preference) { #chit.in { animation: chit-in .7s cubic-bezier(.2, .8, .3, 1); } }
+@keyframes chit-in { from { transform: translate(60vw, -30vh) rotate(38deg) scale(.4); } 70% { transform: translate(-54%, 6px) rotate(-5deg); } to { transform: translateX(-50%) rotate(-1.2deg); } }
 .pin { position: absolute; left: 0; top: 0; font: calc(15px * var(--ui, 1))/1 var(--small); white-space: nowrap; }
 button.pin { pointer-events: auto; padding: 1px 5px; border: 0; border-radius: 3px; color: var(--parch-ink); background: rgba(247, 239, 214, .82); }
 button.pin.pencil { color: #5d5862; background: rgba(247, 239, 214, .6); font-style: italic; }
@@ -427,6 +438,7 @@ html.full .stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; b
   <canvas id="cv" aria-label="The game world"></canvas>
   <div id="tags"></div>
   <div id="pins"></div>
+  <div id="folk"></div>
   <div id="says"></div>
   <div class="hud" id="hud" hidden>
     <div class="where"><b id="place"></b><span id="place-sub"></span></div>
@@ -439,6 +451,7 @@ html.full .stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; b
     </div>
   </div>
   <div id="toast" role="status" hidden></div>
+  <div id="chit" role="status" hidden></div>
   <div id="ring" hidden><b id="ring-n"></b><span id="ring-say" role="status"></span><small id="ring-best"></small><button type="button" class="quiet" id="ring-stop"></button></div>
   <div class="dlg" id="dlg" hidden>
     <canvas id="dlg-face" width="48" height="48" aria-hidden="true" hidden></canvas>
@@ -450,7 +463,7 @@ html.full .stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; b
   <form class="dlg" id="chat" autocomplete="off" hidden>
     <div class="chat-top"><b id="chat-who"></b><button type="button" class="shut" id="chat-shut" aria-label="Close" title="Close (Esc)">×</button></div>
     <div id="chat-log" role="log"></div>
-    <div class="chat-say"><input type="text" id="chat-text" maxlength="80" enterkeyhint="send" aria-label="What you say" placeholder="Say something"><button type="submit">Say it</button></div>
+    <div class="chat-say"><input type="text" id="chat-text" maxlength="80" enterkeyhint="send" aria-label="What you say" placeholder="Say something"><button type="submit" id="chat-send">Say it</button></div>
   </form>
   <div class="panel" id="panel" hidden></div>
   <div class="pad" id="pad">

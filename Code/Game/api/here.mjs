@@ -72,6 +72,10 @@ export function clean(p) {
     const w = p.w.slice(-3).filter(Array.isArray).map(([n, s]) => [whole(n, 1e6), plain(s)]).filter(([, s]) => s);
     if (w.length) out.w = w;
   }
+  if (Array.isArray(p.c)) { // the last chits they sent to everybody, numbered in the same way. These go to every map
+    const c = p.c.slice(-2).filter(Array.isArray).map(([n, s]) => [whole(n, 1e6), plain(s)]).filter(([, s]) => s);
+    if (c.length) out.c = c;
+  }
   return out;
 }
 /** What somebody says is only for the map they are on. */

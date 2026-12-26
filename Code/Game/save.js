@@ -19,7 +19,7 @@ window.QT_SAVE = (() => {
       v: 1, name, race, body, kit: body.cloth % 6 || 0, dice: { ...W.races[race].dice }, health: 0, tokens: 0,
       copper: W.start.copper, items: { ...W.start.items }, flags: {}, quests: {}, align,
       map: W.start.map, x: W.start.x, y: W.start.y, dir: W.start.dir, ale: 0, lit: false, giggle: false,
-      clock: 8, seed: some(1e9), marks: {}, walked: [], known: {}, heard: {}, been: {},
+      clock: 8, seed: some(1e9), marks: {}, walked: [], known: {}, heard: {}, been: {}, days: {}, tally: {},
     };
   }
   /** Bring a save of any age up to now. `bodyFor(race, kit)` is the look it always had. Null if it is not a save. */
@@ -40,6 +40,9 @@ window.QT_SAVE = (() => {
     // from before the last farm, the lake and the camp were on the Forest road: you got to them from the City, and not by way of Hamlet
     // from before anybody kept a list of the maps you have stood on. It says where you can follow somebody to
     if (!s.been) { s.been = {}; for (const [id, how] of Object.entries(s.marks)) if (how === 'ink' && W.places[id] && W.places[id].go) s.been[W.places[id].go.map] = 1; }
+    // from before anybody counted how long you play (seconds, for each real day), or how often you do some things
+    if (!s.days) s.days = {};
+    if (!s.tally) s.tally = {};
     const east = ['lastfarm', 'lake', 'camp'], north = ['hamlet', 'squirreltree', 'weststop', 'northstop'];
     s.walked = [...new Set(s.walked.map((k) => { const [a, b] = k.split('-'), far = [a, b].find((q) => east.includes(q)); return far && [a, b].some((q) => north.includes(q)) ? ['city', far].sort().join('-') : k; }))];
     if (s.map === 'camp' && s.x > 27) s.x = 27; // the road goes on at that end now

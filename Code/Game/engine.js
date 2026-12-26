@@ -82,6 +82,19 @@
   });
   for (const [on, ev] of [[window, 'pagehide'], [document, 'visibilitychange']]) on.addEventListener(ev, () => { if (mode === 'world' && !busy && (ev === 'pagehide' || document.hidden)) save(); });
   const has = (id) => (S.items[id] || 0) > 0;
+  /** One more of something that is only counted: fights won, chits sent. */
+  function tally(what) { S.tally[what] = (S.tally[what] || 0) + 1; }
+  // How long you play, in seconds for each real day. It stops when you have touched nothing for two minutes, and when the page is out of sight.
+  const IDLE = 120000;
+  let touched = 0, counted = 0, keptAt = 0;
+  for (const ev of ['keydown', 'pointerdown', 'pointermove']) window.addEventListener(ev, () => { touched = performance.now(); }, { passive: true, capture: true });
+  function playTime(t) {
+    const gone = Math.min(1000, t - counted); counted = t;
+    if (!S || mode === 'title' || !(gone > 0) || t - touched > IDLE) return;
+    const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    S.days[day] = (S.days[day] || 0) + gone / 1000;
+    if (t - keptAt > 30000 && mode === 'world' && !busy) { keptAt = t; save(); }
+  }
   const holdsPlan = () => !!(cur && cur.plan && has(W.plans[cur.id].item));
   const race = () => W.races[S.race];
   const can = (ab) => race().abilities.includes(ab);
@@ -1170,6 +1183,7 @@
       await T.read();
       T.log(out === 'win' ? `${def.name} ${def.yield ? (def.plural ? 'have had enough' : 'has had enough') : (def.plural ? 'are finished' : 'is finished')}.` : 'You go down.');
       SND.fx(out === 'win' ? 'win' : 'lose');
+      if (out === 'win') tally('fights');
       await T.pick([{ id: 'ok', label: 'Continue' }]);
       done(out);
     });
@@ -1212,6 +1226,7 @@
       await T.read();
       T.log(out === 'win' ? 'That does it.' : 'You go down, still talking.');
       SND.fx(out === 'win' ? 'win' : 'lose');
+      if (out === 'win') tally('fights');
       await T.pick([{ id: 'ok', label: 'Continue' }]);
       done(out);
     });
@@ -1376,7 +1391,7 @@
         if (act === 'left') { b.choose(ARENA.GONE, performance.now()); S.health = Math.min(3, S.health); return end({ over: 'left', name: other() }); }
       }
       await T.read();
-      view.won = out === 'win'; draw(); T.tray.hidden = true; T.log(says[out]); SND.fx(out === 'win' ? 'win' : out === 'lose' ? 'lose' : 'back');
+      view.won = out === 'win'; if (view.won) tally('fights'); draw(); T.tray.hidden = true; T.log(says[out]); SND.fx(out === 'win' ? 'win' : out === 'lose' ? 'lose' : 'back');
       if (out !== 'lose') S.health = Math.min(3, S.health); // you can walk away from it
       await T.pick([{ id: 'ok', label: 'Continue' }]);
       return end({ over: out, stood: st0.men.some((m) => !m.who), name: other() });
@@ -1528,7 +1543,18 @@
   // it. `chart` is what is on screen; null when the map is folded away.
   let chart = null;
   const SHEETS = { shire: 'Squishnestashire', city: 'The City', heart: 'The Heart' };
-  const pinBox = $('#pins');
+  const pinBox = $('#pins'), folkBox = $('#folk');
+  /** Where somebody else is, on a sheet: the narrowest place there that is on your map, or the City for anywhere in it. Null if it is not on your map. */
+  function spotOf(q, sheet) {
+    const on = (id) => W.places[id].sheet === sheet && S.marks[id] && S.marks[id] !== 'off', at2 = W.maps[q.m].place;
+    return [...at2].reverse().find(on) || (sheet === 'shire' && W.places[at2[0]].sheet === 'city' && on('city') ? 'city' : null);
+  }
+  /** Everybody else who has a spot on a sheet: place -> [them]. */
+  function folkOn(sheet) {
+    const out = new Map();
+    for (const q of peers.values()) { const id = spotOf(q, sheet); if (id) out.set(id, [...(out.get(id) || []), q]); }
+    return out;
+  }
   const NEAR = 3600, BESIDE = 2300; // metres you can see round a place, and either side of a road you walked
   const BLOCK = 230; // metres of street you can draw from one spot
 
@@ -1597,6 +1623,16 @@
       R(ctx, x - 1, y - 12, 3, 13, '#3b2a1e'); R(ctx, x + 2, y - 12, 8, 7, '#3b2a1e');
       R(ctx, x, y - 11, 1, 11, '#fff8ea'); R(ctx, x + 1, y - 11, 8, 5, '#ff4fa0'); R(ctx, x + 1, y - 7, 8, 1, '#c22a78'); R(ctx, x + 8, y - 9, 2, 1, '#3b2a1e');
     }
+    const folk = [...folkOn(m.sheet)]; // whoever else is playing, standing to the left of the mark
+    while (folkBox.children.length > folk.length) folkBox.lastChild.remove();
+    while (folkBox.children.length < folk.length) folkBox.append(h('span', { class: 'tag' }));
+    folk.forEach(([id, all], i) => {
+      const [x, y] = spot(markAt(id)), few = all.slice(0, 3), label = all.length > 3 ? `${few.map((q) => q.n).join(', ')} +${all.length - 3}` : few.map((q) => q.n).join(', '), el = folkBox.children[i];
+      few.forEach((q, k) => blitChar(ctx, heroLook(q.r, q.o, false), 0, reduced ? 0 : [1, 0, 2, 0][(Math.floor(t / 260) + k) % 4], x - 20 - k * 13, y - 13));
+      if (el.textContent !== label) el.textContent = label;
+      el.classList.toggle('with', !!troop && all.some((q) => q.u && troop.has(q.u[0])));
+      el.style.transform = `translate(${(x - 12 - (few.length - 1) * 6.5) * SC}px, ${(y - 18) * SC}px) translate(-50%, -100%)`;
+    });
     (W.blanks || []).filter((b) => b.sheet === m.sheet).forEach((b, i) => { const [x, y] = spot(b.at); pins[m.ids.length + i].style.transform = `translate(${x * SC}px, ${y * SC}px) translate(-50%, -50%)`; });
   }
   /**
@@ -1642,16 +1678,29 @@
           ...over.map((id) => h('button', { type: 'button', class: S.marks[id], onclick: () => { SND.fx('paper'); openSheet(W.places[id].sheet); detail(id); } }, place(id).name, h('small', { text: below(id) ? 'On your map of the Heart' : sheet === 'heart' ? 'On the official map' : 'On the other side of the map' }), jobsAt(id).map((t) => h('small', { class: 'lead', text: t })))),
           ...chart.ids.filter((id) => !jobsAt(id).length).map(row)];
         const turn = (to, text) => h('button', { type: 'button', class: 'quiet', text, onclick: () => { SND.fx('paper'); list(to); } }), deep = Object.keys(S.marks).some(below);
+        const others = h('div', { class: 'marks folk' });
+        let was = null;
+        chart.folk = () => { // it is drawn again only when somebody has come, gone or moved, so that the keyboard keeps its place
+          const all = [...peers.values()].sort((a, b) => a.n.localeCompare(b.n)), key = all.map((q) => `${q.id} ${q.m}`).join(); if (key === was) return; was = key;
+          const kept = others.contains(document.activeElement) ? document.activeElement.dataset.who : null;
+          others.replaceChildren(...(all.length ? [h('h3', { text: 'Who else is playing' })] : []), ...all.map((q) => {
+            const to = [sheet, ...Object.keys(SHEETS).filter((k) => k !== sheet)].find((k) => spotOf(q, k)), id = to && spotOf(q, to), what = [q.n, h('small', { text: q.m === S.map ? 'Here with you' : `${W.maps[q.m].name}${id ? '' : '. It isn\'t on your map yet'}` })];
+            return id ? h('button', { type: 'button', 'data-who': q.id, onfocus: () => { if (chart && to === chart.sheet) aim(id); }, onclick: () => { if (to !== sheet) { SND.fx('paper'); openSheet(to); } detail(id); } }, what) : h('p', { class: 'nowhere' }, what);
+          }));
+          if (kept) { const b = others.querySelector(`[data-who="${kept}"]`) || el.querySelector('.marks button'); if (b) b.focus({ preventScroll: true }); }
+        };
+        chart.folk();
         el.replaceChildren(topbar(SHEETS[sheet], done), h('p', { class: 'small', text: `${today()}. Places in ink are where you've been. Places in pencil are only what you've been told.${chart.jobs.length ? ' A pink flag is where a job goes next.' : ''}` }),
-          h('div', { class: 'marks' }, rows), h('div', { class: 'acts' },
+          h('div', { class: 'marks' }, rows), others, h('div', { class: 'acts' },
             sheet === 'heart' ? turn('shire', 'Back to the official map') : turn(sheet === 'shire' ? 'city' : 'shire', 'Turn it over'), deep && sheet !== 'heart' ? turn('heart', 'Unfold the Heart') : null));
         onClose(() => done());
         (el.querySelector(`[data-id="${open || chart.sel}"]`) || el.querySelector('.marks button, .acts button')).focus({ preventScroll: true });
       };
       const detail = (id) => {
         const p = place(id), sure = S.marks[id] === 'ink', here = cur.place.includes(id), km = CHART.km(at(cur.place.find((k) => W.places[k].sheet === p.sheet) || cur.place[0]), at(id)), need = CHART.hours(km), fast = fastWay(id);
-        SND.fx('pick'); aim(id);
-        const lines = [p.text];
+        SND.fx('pick'); aim(id); chart.folk = null;
+        const lines = [p.text], met = (folkOn(p.sheet).get(id) || []).map((q) => q.n);
+        if (met.length) lines.push(`${listed(met)} ${met.length === 1 ? 'is' : 'are'} there now.`);
         const far = p.far ? `It's about ${p.far.toLocaleString('en-GB')} km from the City, off the edge of this map.` : '';
         const byRail = !here && (p.rail || W.places[cur.place[0]].rail); // too far to walk, there or back
         if (far) lines.push(far);
@@ -1676,7 +1725,7 @@
       pinBox.onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) detail(b.dataset.id); };
       list(below(cur.place[0]) ? 'heart' : 'shire');
     });
-    pinBox.replaceChildren(); pinBox.onclick = null; chart = null; mode = 'world'; $('#hud').hidden = false; refreshHud();
+    pinBox.replaceChildren(); folkBox.replaceChildren(); pinBox.onclick = null; chart = null; mode = 'world'; $('#hud').hidden = false; refreshHud();
     if (!go) return SND.fx('paper');
     const g = W.places[go].go, fast = fastWay(go);
     if (fast.fare) api.pay(fast.fare);
@@ -1792,7 +1841,7 @@
   const howTo = () => [
     h('dl', { class: 'keys' }, [
       ['Arrows or WASD', 'Walk. In a list, move up and down it. In the Sheet, up and down scroll.'], ['Space or Enter', 'Talk, read, say yes, and skip to the end of a journey.'], ['X or Esc', 'Open the Sheet, or go back.'],
-      ['M', 'Your map, once you\'ve bought one. Pick a place that you\'ve been to, and you can fast travel there.'], ['1 to 6', 'The pages of the Sheet. Left and right turn them.'], ['B, J, C, H', 'Bag, Jobs, Codex and Help. Once you can do magic, G is the Magic page.'], ['F', 'Full screen, and back again. Esc also leaves it.'], ['E', 'Wave, bow, laugh or dance, when somebody else is playing on the same map. If you\'ve set out with somebody, it also takes you to them.'], ['T', 'Talk to another player who\'s next to you. You type, and it shows over your head.'],
+      ['M', 'Your map, once you\'ve bought one. Pick a place that you\'ve been to, and you can fast travel there. It also shows where everybody else is.'], ['N', 'Send a chit: a line of writing that flies to everybody who\'s playing, wherever they are.'], ['1 to 6', 'The pages of the Sheet. Left and right turn them.'], ['B, J, C, H', 'Bag, Jobs, Codex and Help. Once you can do magic, G is the Magic page.'], ['F', 'Full screen, and back again. Esc also leaves it.'], ['E', 'Wave, bow, laugh or dance, when somebody else is playing on the same map. If you\'ve set out with somebody, it also takes you to them.'], ['T', 'Talk to another player who\'s next to you. You type, and it shows over your head.'],
     ].flatMap(([k, t]) => [h('dt', { text: k }), h('dd', { text: t })])),
     h('p', { text: 'On a phone, the arrows walk, A is yes and B is the Sheet.' }),
     h('p', { text: 'Walk up to people and things, and press Space. Jobs are pinned to the Board in the square. Anyone else who is playing now shows up in the world with you. Walk up to them and press Space to wave at them, to say something, to trade, or to set out together. If you set out together, you share a clock, and you can go wherever they go. Up to six of you can keep a bean bag up together: ask Posy or Bess, by the stalls in the square.' }),
@@ -2050,7 +2099,7 @@
 
   // ============================================================= presence
   // Whoever else is in the world right now. here.js finds them, and nothing is kept.
-  const peers = new Map(), me = { em: null, n: Math.floor(Math.random() * 1e5), words: [], typing: false };
+  const peers = new Map(), me = { em: null, n: Math.floor(Math.random() * 1e5), words: [], chits: [], typing: false };
   let room = null, lastSent = '';
   function announce() {
     if (!room) return;
@@ -2059,6 +2108,7 @@
     const p = { m: S.map, x: P.x, y: P.y, d: P.dir, n: S.name, r: S.race, k: S.kit, o: S.body, b: mode === 'battle' ? 1 : 0, g: ring && ringSeat !== null ? ring.state().mine : 0, e: me.em ? [me.em.kind, me.n] : 0 };
     if (me.words.length) p.w = me.words.map((k) => [k.n, k.text]);
     if (me.typing) p.t = 1;
+    if (me.chits.length) p.c = me.chits.map((k) => [k.n, k.text]);
     troop.time(S.clock); p.u = troop.claim();
     if (match) p.a = [...match.b.claim(), match.kind];
     if (mySeat() !== null) p.f = feast.claim();
@@ -2077,24 +2127,32 @@
   const facing = () => [...peers.values()].find((p) => p.m === S.map && !p.b && ((p.x === P.x + DIRS[P.dir][0] && p.y === P.y + DIRS[P.dir][1]) || (p.x === P.x && p.y === P.y)));
   async function greet(p) {
     const some = [...peers.values()].some((q) => q.m === S.map), mates = troop ? troop.men().map(mate).filter((q) => q && q.m !== S.map) : [], mine = p && p.u && troop.has(p.u[0]);
-    if (busy || mode !== 'world' || !(some || (troop && troop.band()))) return;
-    busy = true; letGo(); let join = null, talk = false, go = null, swap = false;
+    if (busy || mode !== 'world' || !(peers.size || (troop && troop.band()))) return;
+    busy = true; letGo(); let join = null, talk = false, go = null, swap = false, post = false;
     try {
       showFace(p ? heroLook(p.r, p.o, false) : null);
-      dlgWho.textContent = p ? p.n : ''; dlgWho.hidden = !p; dlgText.textContent = mine ? 'You\'ve set out together.' : p ? 'Somebody else who is playing.' : some ? 'Everybody here can see you.' : `You've set out with ${listed(troop.men().map(mateName))}.`;
-      const o = await choose([...(p ? [] : mates.map((q) => ({ label: `Go to ${q.n} (${W.maps[q.m].name})`, go: q.u[0] }))), ...(p && p.g && BAG.PLACES[S.map] ? [{ label: 'Join in with the bean bag', join: BAG.PLACES[S.map].use }] : []), ...(canJoin(p) ? [{ label: W.joins[canJoin(p)].label.replace('{n}', p.n), join: canJoin(p) }] : []), ...(p && p.plate && S.map === 'block' ? [{ label: 'Sit down at the table', join: 'feasttable' }] : []), ...(p && p.quiet ? [] : p ? [{ label: 'Say something', talk: true }] : []), ...(p && p.u && !p.quiet ? [{ label: 'Trade', swap: true }] : []), ...(p && p.u && !p.quiet && !mine ? [{ label: 'Set out together', ask: true }] : []), ...(!some ? [] : EMOTES).map(([kind, label]) => ({ kind, label })),
+      dlgWho.textContent = p ? p.n : ''; dlgWho.hidden = !p; dlgText.textContent = mine ? 'You\'ve set out together.' : p ? 'Somebody else who is playing.' : peers.size ? about() : `You've set out with ${listed(troop.men().map(mateName))}.`;
+      const o = await choose([...(p ? [] : mates.map((q) => ({ label: `Go to ${q.n} (${W.maps[q.m].name})`, go: q.u[0] }))), ...(p && p.g && BAG.PLACES[S.map] ? [{ label: 'Join in with the bean bag', join: BAG.PLACES[S.map].use }] : []), ...(canJoin(p) ? [{ label: W.joins[canJoin(p)].label.replace('{n}', p.n), join: canJoin(p) }] : []), ...(p && p.plate && S.map === 'block' ? [{ label: 'Sit down at the table', join: 'feasttable' }] : []), ...(p && p.quiet ? [] : p ? [{ label: 'Say something', talk: true }] : []), ...(p && p.u && !p.quiet ? [{ label: 'Trade', swap: true }] : []), ...(p && p.u && !p.quiet && !mine ? [{ label: 'Set out together', ask: true }] : []), ...(peers.size ? [{ label: 'Send a chit to everybody', post: true }] : []), ...(!some ? [] : EMOTES).map(([kind, label]) => ({ kind, label })),
         ...(p ? [{ label: p.quiet ? 'Listen to them again' : 'Stop listening to them', hush: true }] : []), ...(mine || (!p && troop.band() && troop.men().length) ? [{ label: troop.men().length > 1 ? 'Leave the others, and go your own way' : 'Go your own way', part: true }] : []), { label: 'Never mind' }]);
       go = o.go; if (o.ask) { troop.invite(p.u[0], performance.now()); toast(`You've asked ${p.n} to set out with you.`); }
       if (o.part) { const n = listed(troop.men().map(mateName)); troop.part(performance.now()); toast(`You and ${n} have gone your own ways. It's still ${dayAt(S.clock)}, for you.`); }
-      join = o.join; talk = !!o.talk; swap = !!o.swap;
+      join = o.join; talk = !!o.talk; swap = !!o.swap; post = !!o.post;
       if (o.hush) { const on = !p.quiet, id = p.id; if (on) hushed.add(id); else hushed.delete(id); const q = peers.get(id); if (q) { q.quiet = on; q.say = null; } toast(on ? `You won't see what ${p.n} says until you listen to them again.` : `You can see what ${p.n} says again.`); }
       if (o.kind) { me.n = (me.n + 1) % 1e6; me.em = { kind: o.kind, at: performance.now() }; SND.fx('em-' + o.kind); }
     } finally { dlg.hidden = true; focusBox = null; busy = false; announce(); }
+    if (post) return writeChit();
     if (talk) return chat(p.id);
     if (swap) return p.s && p.s[1] !== troop.tag() && p.s[4] < TRADE.DONE ? toast(`${p.n} is trading with somebody else at the moment.`) : swapWith(p.u[0]);
     if (go) return follow(go);
     if (join && W.sides[join]) return script([{ help: join }]);
     if (join) script(W.uses[join === 'greater' ? 'plugjoin' : join], W.npcs.find((n) => n.id === { beanbag: 'tibb', squarebag: 'posy', mixed: 'fillibus', haul: 'barrow' }[join]));
+  }
+  /** Who else is playing, and where, in words. */
+  function about() {
+    const all = [...peers.values()], here2 = all.filter((q) => q.m === S.map), away = all.filter((q) => q.m !== S.map);
+    const said = away.slice(0, 6).map((q) => `${q.n} is at: ${W.maps[q.m].name}.`);
+    if (away.length > 6) said.push(`${away.length - 6} more are somewhere else.`);
+    return [here2.length ? `${listed(here2.length > 6 ? [...here2.slice(0, 6).map((q) => q.n), `${here2.length - 6} more`] : here2.map((q) => q.n))} ${here2.length === 1 ? 'is' : 'are'} here, and can see you.` : '', ...said].filter(Boolean).join(' ');
   }
   // ------------------------------------------------------ setting out together
   // company.js knows who is in it, and what time it is. This part asks you, tells you, and takes you after them.
@@ -2285,6 +2343,52 @@
     while (chatLog.children.length > 30) chatLog.firstChild.remove();
     chatLog.scrollTop = chatLog.scrollHeight;
   }
+  // Chits: a line to everybody who is playing, on any map. It flies in on a piece of paper, and waits until they have a hand free to catch it.
+  // `me.chits` are the last ones you sent, each until everybody has asked. They ask at least every five seconds.
+  const FLIES = 15000, DRIES = 10000, STALE = 10 * 60000, chitBox = $('#chit'), caught = new Set();
+  let post = [], chitUp = null, sentAt = -1e9, pigeonhole = []; // what is waiting to be read, what is being read, and the last few that came and went
+  const keepChit = (who, text) => { pigeonhole = [...pigeonhole, { who, text }].slice(-8); };
+  function writeChit() {
+    if (busy || mode !== 'world') return null;
+    if (!room || !peers.size) return toast('Nobody else is playing just now, so there\'s nobody to send a chit to.');
+    busy = true; letGo(); chatting = 'chit'; chatBox.classList.remove('high'); chatBox.classList.add('post');
+    $('#chat-who').textContent = 'A chit to everybody'; chatText.value = ''; chatText.placeholder = 'Write your chit'; chatText.setAttribute('aria-label', 'What your chit says'); $('#chat-send').textContent = 'Send it';
+    chatLog.replaceChildren(); for (const k of pigeonhole) chatNote(k.who, k.text);
+    chatNote('', 'It flies to everybody who\'s playing now, wherever they are.');
+    chatBox.hidden = false; chatText.focus({ preventScroll: true });
+    return new Promise((res) => {
+      closer = () => { chatBox.hidden = true; chatBox.classList.remove('post'); chatting = null; closer = null; busy = false; chatText.blur(); chatText.placeholder = 'Say something'; chatText.setAttribute('aria-label', 'What you say'); $('#chat-send').textContent = 'Say it'; res(); };
+    });
+  }
+  function sendChit() {
+    const text = HERE.plain(chatText.value), t = performance.now();
+    if (!text) return;
+    if (!room || !peers.size) return chatNote('', 'Nobody else is playing just now, so there\'s nobody to catch it.');
+    if (t - sentAt < DRIES) return chatNote('', 'The ink on your last chit is still wet. Give it a few seconds.');
+    const c = { n: me.n = (me.n + 1) % 1e6, text }, n = peers.size;
+    sentAt = t; me.chits = [...me.chits, c].slice(-2); keepChit('You', text); tally('chits'); SND.fx('tube');
+    setTimeout(() => { me.chits = me.chits.filter((k) => k !== c); announce(); }, FLIES);
+    closer(); announce(); save(); toast(`Your chit folds itself up and flies off to ${n === 1 ? [...peers.values()][0].n : `${n} other players`}.`);
+  }
+  /** Whatever chits somebody has sent that you have not caught yet. */
+  function catchChits(q, id) {
+    for (const [n, text] of (Array.isArray(q.c) ? q.c.slice(-2) : []).filter((k) => Array.isArray(k) && Number.isInteger(k[0])).map(([n, s]) => [n, HERE.plain(s)])) {
+      const key = `${id} ${n}`; if (!text || caught.has(key)) continue;
+      caught.add(key); const who = String(q.n || 'Stranger').slice(0, 16);
+      keepChit(who, text); post = [...post, { who, text, at: performance.now(), up: 0 }].slice(-6);
+      if (chatting === 'chit') chatNote(who, text);
+    }
+  }
+  function showChits(dt) {
+    const t = performance.now(); if (mode === 'title') post = [];
+    post = post.filter((k) => k === chitUp || t - k.at < STALE);
+    const free = ['map', 'bag', 'table', 'haul'].includes(mode) || (mode === 'world' && !busy), k = free && dlg.hidden && !$('#veil').classList.contains('on') ? post[0] || null : null;
+    if (k && k === chitUp) { k.up += dt * 1000; if (k.up > timeFor(k.text) + 3000) { post.shift(); chitUp = null; chitBox.hidden = true; } return; }
+    if (k === chitUp) return;
+    chitUp = k; chitBox.hidden = !k;
+    if (k) { k.up = 0; SND.fx('tube'); chitBox.replaceChildren(h('small', { text: `A chit from ${k.who}` }), h('p', { text: k.text })); chitBox.classList.remove('in'); void chitBox.offsetWidth; chitBox.classList.add('in'); }
+  }
+  chitBox.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (chitUp) chitUp.up = Infinity; }); // out of the way
   function typing(on) { if (me.typing !== on) { me.typing = on; announce(); } }
   function chat(id) {
     const p = peers.get(id), table = !id && mySeat() !== null, before = closer; // with nobody in particular, it is the whole table
@@ -2300,6 +2404,7 @@
     });
   }
   function sayIt() {
+    if (chatting === 'chit') return sendChit();
     const text = HERE.plain(chatText.value);
     if (!text) return;
     if (mySeat() === null && (!room || ![...peers.values()].some(inEar))) return chatNote('', 'There\'s nobody near enough to hear you.');
@@ -2309,7 +2414,7 @@
     setTimeout(() => { me.words = me.words.filter((k) => k !== w); announce(); }, HEARD);
   }
   chatBox.addEventListener('submit', (e) => { e.preventDefault(); sayIt(); });
-  chatText.addEventListener('input', () => typing(!!chatText.value.trim()));
+  chatText.addEventListener('input', () => { if (chatting !== 'chit') typing(!!chatText.value.trim()); });
   chatText.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' && closer) { e.preventDefault(); closer(); } });
   $('#chat-shut').addEventListener('click', () => { if (closer) closer(); });
   /** Somebody said something. `id` is who, and `q` is what we know of them. */
@@ -2317,8 +2422,8 @@
     q.say = bubble(text); q.em = null;
     if (q.m !== S.map || (mode !== 'world' && mode !== 'table')) return;
     const [i, j] = DIRS[q.d], toYou = (q.x + i === P.x && q.y + j === P.y) || (q.x === P.x && q.y === P.y);
-    if (chatting && inEar(q)) chatNote(q.n, text);
-    if (!busy || chatting || mode === 'table') SND.speak(text, playerVoice(q.n, heroLook(q.r, q.o, false)), { room: inEar(q) ? 1.2 : 0.5 });
+    if (chatting && chatting !== 'chit' && inEar(q)) chatNote(q.n, text);
+    if (!busy || (chatting && chatting !== 'chit') || mode === 'table') SND.speak(text, playerVoice(q.n, heroLook(q.r, q.o, false)), { room: inEar(q) ? 1.2 : 0.5 });
     if (!toYou || busy) return;
     if (!P.moving) { P.dir = 3 - q.d; S.dir = P.dir; announce(); }
     if (performance.now() - (q.told || -1e9) > 60000) { q.told = performance.now(); toast(`${q.n} is talking to you. Press ${matchMedia('(pointer: coarse)').matches ? 'A' : 'T'} to answer.`); }
@@ -2353,6 +2458,7 @@
       const q = p || {};
       if (typeof q.m !== 'string' || !Object.hasOwn(W.maps, q.m) || !Object.hasOwn(W.races, q.r) || !Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
       seen.add(id);
+      if (S && mode !== 'title') catchChits(q, id);
       const old = peers.get(id);
       const next = { id, quiet: hushed.has(id), t: q.t ? 1 : 0, say: old ? old.say : null, told: old ? old.told : 0, wn: [], m: q.m, x: q.x | 0, y: q.y | 0, d: [0, 1, 2, 3].includes(q.d) ? q.d : 0, n: String(q.n || 'Stranger').slice(0, 16), r: q.r, o: bodyOf(q), b: q.b ? 1 : 0, g: BAG.clean(q.g), j: jointly(q.a), u: COMPANY.clean(q.u), plate: TABLE.clean(q.f), s: swapClean(q.s), em: old ? old.em : null, en: 0, f: 0 };
       if (old && old.m === next.m && Math.abs(old.px / TS - next.x) + Math.abs(old.py / TS - next.y) < 9) { next.px = old.px; next.py = old.py; next.walked = old.walked; } else { next.px = next.x * TS; next.py = next.y * TS; next.walked = 0; }
@@ -2366,10 +2472,11 @@
       if (S && old && !match && canJoin(next) && !canJoin(old) && !next.quiet) { SND.fx('joined'); toast(`${W.joins[canJoin(next)].news.replace('{n}', next.n)} Walk up to them if you want to help.`); }
       if (old && !next.quiet && S) for (const [n, text] of words) if (!old.wn.includes(n)) heard(id, next, text); // whatever they said before you came is over
     }
-    if (chatting && chatting !== 'table' && !(peers.has(chatting) && inEar(peers.get(chatting)))) { if (!chatBox.dataset.gone) { chatBox.dataset.gone = 1; chatNote('', `${$('#chat-who').textContent} has walked off.`); } } else delete chatBox.dataset.gone;
+    if (chatting && chatting !== 'table' && chatting !== 'chit' && !(peers.has(chatting) && inEar(peers.get(chatting)))) { if (!chatBox.dataset.gone) { chatBox.dataset.gone = 1; chatNote('', `${$('#chat-who').textContent} has walked off.`); } } else delete chatBox.dataset.gone;
     for (const k of [...peers.keys()]) if (!seen.has(k)) peers.delete(k);
     if (S && troop && mode !== 'title') { troop.hear([...peers.values()].map((q) => q.u).filter(Boolean), performance.now()); for (const [q, from] of moved) mateMoved(q, from); }
     ringNews(); matchNews(); feastNews(); swapNews();
+    if (chart && chart.folk) chart.folk();
     const came = newcomers([...peers.values()], back, performance.now());
     if (S && mode !== 'title') welcome(came);
     const n = peers.size;
@@ -2939,6 +3046,7 @@
     if (k === 'e') { e.preventDefault(); if (!e.repeat) greet(facing()); return; }
     if (k === 't') { e.preventDefault(); const q = facing() || [...peers.values()].find((p) => !p.b && !p.quiet && inEar(p)); if (!e.repeat && q && !busy) { if (q.quiet) greet(q); else chat(q.id); } return; }
     if (k === 'm') { e.preventDefault(); if (!e.repeat) pressMap(); return; }
+    if (k === 'n') { e.preventDefault(); if (!e.repeat) writeChit(); return; }
     if (k === 'x' || k === 'Escape') { e.preventDefault(); if (!e.repeat) pressB(); }
   });
   window.addEventListener('keyup', (e) => { if (e.key === ' ' && e.target && e.target.tagName === 'BUTTON') e.preventDefault(); });
@@ -2967,6 +3075,7 @@
     if (mode === 'title') LAND.draw(ctx, t, { VW, VH, ...view, still: reduced }); else if (mode === 'battle' && bat) drawBattle(t); else if (mode === 'map' && chart) drawMap(t); else if (cur) drawWorld(t);
     matchTick(performance.now()); feastTick(performance.now()); blink(t); rollOn(dt); showNotes(dt);
     if (cur && ticks++ % 15 === 0) soundScene();
+    playTime(performance.now()); showChits(dt);
     requestAnimationFrame(frame);
   }
   function start(hot) {

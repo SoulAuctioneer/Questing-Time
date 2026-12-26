@@ -646,6 +646,16 @@ small sound, and if it was meant for somebody, they are told, and turn round.
 - **Nothing you type is kept.** It is passed on for eight seconds, to players on the
   same map, and then it is gone. Nothing checks what it says, as with names. In its
   place, "Stop listening to them" hides one player's words until you close the page.
+- **Chits.** Asked for by Ash, 26 December. Press N, or tap the number of players and
+  choose "Send a chit to everybody". It is one line, and flies in on a slip of paper to
+  everybody who is playing, on any map. If they are busy, it waits for up to ten minutes.
+  You can send one every ten seconds. The vault's message chit is written to one mage;
+  one to everybody is made up. A chit is passed on for fifteen seconds and not kept, and
+  nobody can block them (Ash).
+- **The map shows everybody else,** also from Ash, 26 December: a small figure at the
+  place where they are, and a list beside it. Somebody who is at a place you haven't got
+  on your map is only in the list. The number of players says where everybody is, too,
+  for anybody with no map.
 - **`here.js` is the one place that asks** who else is here. In the artifact, the
   page's own room answers. Anywhere else, `api/here.mjs` does: a small service
   that takes a position, gives back everybody else's, and forgets people twenty

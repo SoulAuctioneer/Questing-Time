@@ -40,6 +40,10 @@ same(clean({ ...me, w: [[1, 'one'], [2, 'two'], [3, 'three'], [4, 'four']] }).w,
 same(clean({ ...me, w: ['x', [1], [2, ''], [-5, 'odd']] }).w, [[0, 'odd']], 'broken lines');
 same(clean({ ...me, w: 'x', t: 'yes' }).w, undefined, 'a line that is not a list');
 
+// A chit to everybody: the last two, and cleaned in the same way.
+same(clean({ ...me, c: [[1, 'one'], [2, 'two'], [3, ' thr\u202Eee ']] }).c, [[2, 'two'], [3, 'thr ee']], 'three chits at once');
+for (const c of ['x', [], ['x', [1], [2, '']], { length: 1 }]) same(clean({ ...me, c }).c, undefined, 'a chit that is not one');
+
 // The fight in the arena: whole numbers, and no more of them than a fight has.
 const claim = [5, 1, 77, 2, 99, Array(18).fill(1), Array(4).fill(1)];
 same(clean({ ...me, a: claim }).a, claim, 'an honest fight');
@@ -71,6 +75,8 @@ const near = await ask(2, { ...me, n: 'Moss' }), far = await ask(3, { ...me, n: 
 const pip = (r) => r.here.find((k) => k.p.n === 'Pip').p;
 same(pip(near).w, [[7, 'can you hear me']], 'somebody beside them'); same(pip(near).t, 1, 'somebody beside them');
 same(pip(far).w, undefined, 'somebody on another map'); same(pip(looking).w, undefined, 'somebody who has not come in');
+await ask(1, { ...me, c: [[8, 'to everybody']] });
+same(pip(await ask(3, { ...me, n: 'Fern', m: 'quad' })).c, [[8, 'to everybody']], 'a chit, on another map');
 if ('at' in pip(near)) no('it says when somebody was last heard from');
 if (JSON.stringify(near).includes('1'.repeat(24))) no('it gives away an id');
 await ask(1, me); same(pip(await ask(2, me)).w, undefined, 'once it has been said');
